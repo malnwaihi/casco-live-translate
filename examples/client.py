@@ -9,6 +9,8 @@ The WAV should be 16 kHz mono 16-bit, a few seconds long.
 """
 import argparse
 import json
+import sys
+import urllib.error
 import urllib.request
 import uuid
 
@@ -54,11 +56,23 @@ def main():
     g.add_argument("--arabic", action="store_true")
     a = p.parse_args()
 
-    with open(a.wav, "rb") as f:
-        text = transcribe(a.server, a.speech_port, f.read(), to_english=a.english)
-    print("Heard:", text)
-    if a.arabic and text:
-        print("Arabic:", to_arabic(a.server, a.translation_port, a.model, text))
+    # Arabic text must not crash on a Windows console or a redirected file with a legacy encoding.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    try:
+        with open(a.wav, "rb") as f:
+            text = transcribe(a.server, a.speech_port, f.read(), to_english=a.english)
+        print("Heard:", text)
+        if a.arabic and text:
+            print("Arabic:", to_arabic(a.server, a.translation_port, a.model, text))
+    except OSError as e:  # a missing WAV file, or HTTPError / URLError (both are OSError)
+        if isinstance(e, urllib.error.HTTPError):
+            detail = e.read().decode("utf-8", "replace")[:300]
+            sys.exit(f"Server answered HTTP {e.code}: {detail}")
+        if isinstance(e, urllib.error.URLError):
+            sys.exit(f"Could not reach the server ({e.reason}). Is it running? Start it with start.ps1")
+        sys.exit(f"Error: {e}")
 
 
 if __name__ == "__main__":

@@ -23,9 +23,16 @@ English or Arabic.
 |---|---|---|
 | Windows | 10 or 11, 64-bit | |
 | Memory | 8 GB RAM | 16 GB RAM |
-| Graphics card | not required (CPU works, slower) | NVIDIA, AMD or Intel Arc with 6 GB+ |
-| Disk | 3 GB | 7 GB with `medium` + `qwen2.5:7b` |
+| Graphics card | not required (CPU works, slower) | NVIDIA with 6 GB+ |
+| Free disk space | 5 GB (7 GB with an NVIDIA card; 3 GB for speech only) | 11 GB with `medium` + `qwen2.5:7b` |
 | Network | the PC and the TV on the same home/office network | wired PC |
+
+**Graphics cards (as of December 2026):** only **NVIDIA** cards are used for speed. The
+speech engine uses CUDA on NVIDIA. whisper.cpp publishes no Windows build for AMD or Intel
+cards, so `install.ps1` uses the processor build for them. The translator is the standard
+Ollama package, which also uses NVIDIA cards; on AMD or Intel it runs on the processor
+(Ollama's separate AMD package is not installed). The processor is enough for
+`qwen2.5:3b`, but subtitles arrive later.
 
 ---
 
@@ -103,9 +110,9 @@ disabled on your PC.
 | `running scripts is disabled on this system` | use `powershell -ExecutionPolicy Bypass -File .\script.ps1` |
 | `test.ps1` passes but the TV gets no subtitles | run `.\firewall.ps1` as administrator; make sure the Wi-Fi/Ethernet network is **Private** in Windows settings; use the PC's IP that `start.ps1` prints |
 | `port ... is already in use` | it's already running, or another app uses the port — change `SpeechPort` / `TranslationPort` in `config.psd1` |
-| Subtitles are late | use a smaller `SpeechModel`, or a PC with a graphics card |
+| Subtitles are late | use a smaller `SpeechModel`, or a PC with an NVIDIA graphics card |
 | Arabic text is weak | use `SpeechModel = 'small'` or `'medium'`, and `TranslationModel = 'qwen2.5:7b'` if your card has 8 GB+ |
-| Installed but the graphics card isn't used | `install.ps1` prints the card it found; set `Gpu = 'cpu'` and run `.\install.ps1` again to switch to the processor build if the card build crashes |
+| Installed but the graphics card isn't used | only NVIDIA cards are used (see Requirements). `install.ps1` prints the card it found. If the NVIDIA build crashes, set `Gpu = 'cpu'` and run `.\install.ps1` again to switch to the processor build |
 
 ---
 

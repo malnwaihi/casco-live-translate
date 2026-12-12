@@ -60,6 +60,22 @@ function Get-WhisperExe($c) {
 }
 
 function Get-LanIp {
+    # Prefer the adapter Windows uses to reach the network (lowest-cost default route), so the
+    # address of a VirtualBox, WSL, Docker or VPN adapter is not shown to the user by mistake.
+    $metric = @{}
+    Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $metric[[int]$_.InterfaceIndex] = [int]$_.InterfaceMetric }
+    $virtual = 'virtual|vpn|tap-|tun|wireguard|vmware|hyper-v|vbox|tailscale|zerotier|fortinet|anyconnect|loopback'
+    $routes = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue) |
+        Sort-Object { [int]$_.RouteMetric + [int]$metric[[int]$_.InterfaceIndex] }
+    foreach ($r in $routes) {
+        $nic = Get-NetAdapter -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue
+        if ($nic -and $nic.InterfaceDescription -match $virtual) { continue }
+        $found = Get-NetIPAddress -InterfaceIndex $r.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1
+        if ($found) { return $found.IPAddress }
+    }
+
+    # No usable default route: guess from the addresses.
     $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
         Sort-Object { if ($_.IPAddress -like '192.168.*') { 0 } elseif ($_.IPAddress -like '10.*') { 1 } else { 2 } } |

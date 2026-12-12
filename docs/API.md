@@ -1,7 +1,12 @@
 # API for player developers
 
-Both servers speak the **OpenAI-compatible** API, so any app that can call OpenAI's
-Whisper and Chat endpoints can use them. No key is needed on your own network.
+Both servers speak the **OpenAI-compatible** API, so an app that already calls OpenAI's
+transcription and chat endpoints can use them by changing the address. The speech server
+expects **WAV** audio (16 kHz, mono, 16-bit is what this project tests); other formats
+are not supported. No key is needed on your own network.
+
+The ports below are the defaults. They follow `SpeechPort` and `TranslationPort` in
+`config.psd1`.
 
 The flow the CASCO Player uses for live subtitles:
 
@@ -63,8 +68,9 @@ To translate into another language, change the system prompt, for example
 | English | speech (`translate=true`) |
 | Arabic | speech (`translate=false`) → translation |
 
-Arabic subtitles appear about 7–10 seconds after the speech on a mid-range PC with a
-graphics card, because each chunk is transcribed and then translated.
+Arabic subtitles lag the speech by several seconds, because each chunk is transcribed and
+then translated: roughly 7–10 seconds on a mid-range PC with an NVIDIA graphics card, and
+more on the processor alone.
 
 ## Example clients
 

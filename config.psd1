@@ -11,7 +11,8 @@
     # medium 1.5 GB  best quality, needs a graphics card with 6 GB+ memory
     SpeechModel      = 'small'
 
-    # auto = use the graphics card if one is found (NVIDIA -> CUDA, AMD/Intel -> Vulkan)
+    # auto = use an NVIDIA graphics card if one is found (CUDA build). AMD and Intel cards use
+    #        the processor build, because whisper.cpp publishes no Windows build for them yet.
     # cpu  = always use the processor
     Gpu              = 'auto'
 
