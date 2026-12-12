@@ -1,0 +1,6 @@
+# Downloaded programs and models (install.ps1 creates these)
+runtime/
+*.bin
+*.part
+*.zip
+__pycache__/
