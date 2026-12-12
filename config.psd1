@@ -36,5 +36,7 @@
     # --- Where to put programs and models -----------------------------------
     # Empty = a "runtime" folder next to these scripts.
     # Or a full path, for example 'D:\AI\casco-runtime'
+    # Use a NEW or EMPTY folder made just for this project. install.ps1 refuses a folder
+    # that already holds other files, and never a whole drive such as 'D:\'.
     InstallDir       = ''
 }

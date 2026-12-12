@@ -46,7 +46,7 @@ nothing. The main choices:
 | `SpeechModel` | `tiny` / `base` / `small` / `medium` — bigger is more accurate but slower | `small` |
 | `EnableArabic` | `$true` to install the Arabic translator, `$false` for speech only | `$true` |
 | `TranslationModel` | `qwen2.5:3b` (~2 GB) or `qwen2.5:7b` (~5 GB, needs 8 GB+ graphics memory) | `qwen2.5:3b` |
-| `InstallDir` | where programs and models go; empty = `runtime` folder next to the scripts | empty |
+| `InstallDir` | where programs and models go; empty = `runtime` folder next to the scripts. Use a new or empty folder — never a drive or a folder with your own files | empty |
 | `SpeechPort` / `TranslationPort` | only change if another program uses these ports | `8178` / `11434` |
 
 **3. Install** — open PowerShell **in the project folder** (normal, not administrator):
@@ -105,14 +105,20 @@ disabled on your PC.
 | `port ... is already in use` | it's already running, or another app uses the port — change `SpeechPort` / `TranslationPort` in `config.psd1` |
 | Subtitles are late | use a smaller `SpeechModel`, or a PC with a graphics card |
 | Arabic text is weak | use `SpeechModel = 'small'` or `'medium'`, and `TranslationModel = 'qwen2.5:7b'` if your card has 8 GB+ |
-| Installed but the graphics card isn't used | `install.ps1` prints the card it found; set `Gpu = 'cpu'` to force the processor build if the card build crashes |
+| Installed but the graphics card isn't used | `install.ps1` prints the card it found; set `Gpu = 'cpu'` and run `.\install.ps1` again to switch to the processor build if the card build crashes |
 
 ---
 
 ## Security
 
 - The servers have **no password**. The firewall rules allow them on **Private** networks
-  only, so keep them on your home/office network and never forward these ports on your router.
+  and only from devices on your own local subnet, so keep them on your home/office network
+  and never forward these ports on your router.
+- Anyone on that network can use the servers. That includes the translation server's full
+  Ollama API (it can download or delete models), so do not run this on a shared or
+  untrusted network, such as a hotel, a dormitory or an office guest network.
+- `install.ps1` downloads the latest releases from GitHub and Hugging Face and does not
+  verify checksums. Run it only on a network you trust.
 - Run the servers as your normal user, not as administrator.
 - Everything stays on your PC: audio and text are never sent to the internet.
 

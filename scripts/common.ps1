@@ -13,16 +13,38 @@ function Get-Config {
         SpeechModel = 'small'; Gpu = 'auto'; SpeechPort = 8178; Threads = 0
         EnableArabic = $true; TranslationModel = 'qwen2.5:3b'; TranslationPort = 11434; InstallDir = ''
     }
+    foreach ($k in @($c.Keys)) {
+        if ($k -notin $defaults.Keys) { throw "config.psd1: unknown setting '$k'. Valid settings: $((@($defaults.Keys) | Sort-Object) -join ', ')" }
+    }
     foreach ($k in $defaults.Keys) { if (-not $c.ContainsKey($k)) { $c[$k] = $defaults[$k] } }
 
+    foreach ($s in 'SpeechModel', 'Gpu', 'TranslationModel') {
+        if ($c[$s] -isnot [string] -or [string]::IsNullOrWhiteSpace($c[$s])) { throw "config.psd1: $s must be text in quotes, for example '$($defaults[$s])'" }
+    }
+    $c.SpeechModel = $c.SpeechModel.Trim().ToLowerInvariant()
+    $c.Gpu = $c.Gpu.Trim().ToLowerInvariant()
+    $c.TranslationModel = $c.TranslationModel.Trim()
     if ($c.SpeechModel -notin 'tiny', 'base', 'small', 'medium') { throw "config.psd1: SpeechModel must be tiny, base, small or medium (found '$($c.SpeechModel)')" }
     if ($c.Gpu -notin 'auto', 'cpu') { throw "config.psd1: Gpu must be auto or cpu (found '$($c.Gpu)')" }
+    if ($c.TranslationModel -notmatch '^[A-Za-z0-9._:/-]+$') { throw "config.psd1: TranslationModel '$($c.TranslationModel)' is not a valid model name, for example 'qwen2.5:3b'" }
+    if ($c.EnableArabic -isnot [bool]) { throw 'config.psd1: EnableArabic must be $true or $false (without quotes)' }
+    if ($c.Threads -isnot [int] -or $c.Threads -lt 0) { throw 'config.psd1: Threads must be a whole number, 0 or more (0 = automatic)' }
     foreach ($p in 'SpeechPort', 'TranslationPort') {
         if (-not ($c[$p] -is [int]) -or $c[$p] -lt 1 -or $c[$p] -gt 65535) { throw "config.psd1: $p must be a number between 1 and 65535" }
     }
     if ($c.SpeechPort -eq $c.TranslationPort) { throw 'config.psd1: SpeechPort and TranslationPort must be different' }
+    if ($c.InstallDir -isnot [string]) { throw "config.psd1: InstallDir must be text in quotes, for example 'D:\AI\casco-runtime'" }
 
-    if ([string]::IsNullOrWhiteSpace($c.InstallDir)) { $c.InstallDir = Join-Path $RepoRoot 'runtime' }
+    # InstallDir -> one absolute path, so every script means the same folder whatever the current directory is
+    $dir = $c.InstallDir.Trim()
+    if ($dir -eq '') { $dir = Join-Path $RepoRoot 'runtime' }
+    elseif (-not [IO.Path]::IsPathRooted($dir)) { $dir = Join-Path $RepoRoot $dir }
+    $dir = [IO.Path]::GetFullPath($dir)
+    if ($dir -eq [IO.Path]::GetPathRoot($dir)) { throw "config.psd1: InstallDir cannot be a whole drive ($dir). Use a folder just for this project, for example '$($dir)casco-runtime'" }
+    $dir = $dir.TrimEnd('\')
+    $repo = [IO.Path]::GetFullPath($RepoRoot).TrimEnd('\')
+    if ($repo -eq $dir -or $repo.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "config.psd1: InstallDir ($dir) cannot be this project folder or a folder that contains it" }
+    $c.InstallDir = $dir
     $c.WhisperDir   = Join-Path $c.InstallDir 'whisper'
     $c.ModelsDir    = Join-Path $c.InstallDir 'models'
     $c.OllamaDir    = Join-Path $c.InstallDir 'ollama'
@@ -51,3 +73,37 @@ function Test-IsAdmin {
 }
 
 function Write-Step($text) { Write-Host ''; Write-Host "==> $text" -ForegroundColor Cyan }
+
+$script:InstallMarker = '.casco-live-translate'
+
+# install.ps1 only uses a folder that is new, empty, or already made by this project.
+function Assert-InstallDirSafe($c) {
+    if (-not (Test-Path $c.InstallDir)) { return }
+    if (Test-Path (Join-Path $c.InstallDir $script:InstallMarker)) { return }
+    if (Get-ChildItem $c.InstallDir -Force | Select-Object -First 1) {
+        throw "InstallDir ($($c.InstallDir)) already contains files that were not put there by this project. Set InstallDir in config.psd1 to a new or empty folder."
+    }
+}
+
+# uninstall.ps1 removes only what install.ps1 creates. Anything else in InstallDir is kept.
+function Remove-CascoInstall($c) {
+    if (-not (Test-Path $c.InstallDir)) { return }
+    if (-not (Test-Path (Join-Path $c.InstallDir $script:InstallMarker))) {
+        throw "Not deleting $($c.InstallDir): it was not created by install.ps1 (marker file missing). Delete it by hand if you are sure."
+    }
+    foreach ($d in $c.WhisperDir, "$($c.WhisperDir).new", $c.ModelsDir, $c.OllamaDir, $c.OllamaModels) {
+        if (Test-Path $d) {
+            try { Remove-Item -Recurse -Force $d } catch { throw "Could not delete $d ($($_.Exception.Message)). Run .\stop.ps1, close programs using it, then run this again." }
+            Write-Host "Deleted $d" -ForegroundColor Green
+        }
+    }
+    Get-ChildItem $c.InstallDir -File -Force |
+        Where-Object { $_.Name -eq $script:InstallMarker -or $_.Name -eq 'ollama-windows-amd64.zip' -or $_.Name -like 'whisper-*.zip' } |
+        Remove-Item -Force
+    if (Get-ChildItem $c.InstallDir -Force | Select-Object -First 1) {
+        Write-Host "Kept $($c.InstallDir): it still contains files that are not part of this project." -ForegroundColor Yellow
+    } else {
+        Remove-Item $c.InstallDir
+        Write-Host "Deleted $($c.InstallDir)" -ForegroundColor Green
+    }
+}

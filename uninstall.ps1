@@ -10,12 +10,6 @@ $c = Get-Config
 if (Test-IsAdmin) { & (Join-Path $RepoRoot 'firewall.ps1') -Remove }
 else { Write-Host 'Firewall rules kept: run  .\firewall.ps1 -Remove  as administrator to remove them.' -ForegroundColor Yellow }
 
-if (Test-Path $c.InstallDir) {
-    if (-not (Test-Path (Join-Path $c.InstallDir '.casco-live-translate'))) {
-        throw "Not deleting $($c.InstallDir): it was not created by install.ps1 (marker file missing). Delete it by hand if you are sure."
-    }
-    Start-Sleep 2
-    Remove-Item -Recurse -Force $c.InstallDir
-    Write-Host "Deleted $($c.InstallDir)" -ForegroundColor Green
-}
+Start-Sleep 2
+Remove-CascoInstall $c   # removes only what install.ps1 created, never other files in InstallDir
 Write-Host 'Uninstalled. You can now delete this folder.'

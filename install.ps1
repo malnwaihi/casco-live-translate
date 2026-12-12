@@ -6,11 +6,14 @@
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1
 . (Join-Path $PSScriptRoot 'scripts\common.ps1')
 $c = Get-Config
+# Windows PowerShell 5.1 draws a progress bar that makes big downloads many times slower.
+$ProgressPreference = 'SilentlyContinue'
 
 Write-Host "Install folder: $($c.InstallDir)"
+Assert-InstallDirSafe $c   # refuses a folder that already holds someone else's files
 New-Item -ItemType Directory -Force $c.InstallDir, $c.ModelsDir | Out-Null
-# marker file: uninstall.ps1 only deletes a folder that has it
-Set-Content (Join-Path $c.InstallDir '.casco-live-translate') 'Created by CASCO Live Translate install.ps1'
+# marker file: uninstall.ps1 only deletes from a folder that has it
+Set-Content (Join-Path $c.InstallDir $script:InstallMarker) 'Created by CASCO Live Translate install.ps1'
 
 # ---------------------------------------------------------------------------
 # 1. Speech engine (whisper.cpp server)
@@ -31,15 +34,31 @@ function Install-WhisperBuild([string]$pattern, [string]$label) {
         if ($asset) { break }
     }
     if (-not $asset) { return $false }
-    if (Test-Path $c.WhisperDir) { Remove-Item -Recurse -Force $c.WhisperDir }
-    New-Item -ItemType Directory -Force $c.WhisperDir | Out-Null
+
+    # Download and unpack next to the old install; swap only when the new one is complete,
+    # so a failed download never destroys a working install.
+    $new = "$($c.WhisperDir).new"
+    if (Test-Path $new) { Remove-Item -Recurse -Force $new }
+    New-Item -ItemType Directory -Force $new | Out-Null
     $zip = Join-Path $c.InstallDir $asset.name
     Write-Host "Downloading $($asset.name) ($([math]::Round($asset.size / 1MB)) MB) - $label build"
-    Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing
-    Expand-Archive $zip -DestinationPath $c.WhisperDir -Force
-    Remove-Item $zip
-    Set-Content (Join-Path $c.WhisperDir 'build.txt') $label
-    return [bool](Get-WhisperExe $c)
+    try {
+        Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing
+        Expand-Archive $zip -DestinationPath $new -Force
+    } finally {
+        if (Test-Path $zip) { Remove-Item $zip -Force }
+    }
+    if (-not (Get-ChildItem $new -Recurse -Filter whisper-server.exe | Select-Object -First 1)) {
+        Remove-Item -Recurse -Force $new
+        return $false
+    }
+    if (Test-Path $c.WhisperDir) {
+        try { Remove-Item -Recurse -Force $c.WhisperDir }
+        catch { throw "Could not replace the old speech engine ($($_.Exception.Message)). Run .\stop.ps1 and try again." }
+    }
+    Move-Item $new $c.WhisperDir
+    Set-Content (Join-Path $c.WhisperDir 'build-used.txt') $label
+    return $true
 }
 
 $cards = (Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; '
@@ -49,17 +68,21 @@ if ($c.Gpu -eq 'auto') {
     if ($cards -match 'NVIDIA') { $want = 'cuda' }
     elseif ($cards -match 'AMD|Radeon|Intel\(R\) (Arc|Iris|UHD)') { $want = 'vulkan' }
 }
-$buildFile = Join-Path $c.WhisperDir 'build.txt'
+$buildFile = Join-Path $c.WhisperDir 'build.txt'      # the build that was asked for
+$usedFile = Join-Path $c.WhisperDir 'build-used.txt'  # the build that was actually found and installed
 $have = if (Test-Path $buildFile) { (Get-Content $buildFile -Raw).Trim() } else { '' }
 
 if ((Get-WhisperExe $c) -and $have -eq $want) {
-    Write-Host "Already installed ($have build)."
+    $used = if (Test-Path $usedFile) { (Get-Content $usedFile -Raw).Trim() } else { $have }
+    Write-Host "Already installed ($used build)."
 } else {
     $ok = $false
     if ($want -eq 'cuda') { $ok = Install-WhisperBuild 'cublas|cuda' 'cuda' }
     if (-not $ok -and $want -in 'cuda', 'vulkan') { $ok = Install-WhisperBuild 'vulkan' 'vulkan' }
     if (-not $ok) { $ok = Install-WhisperBuild '^whisper-(blas-)?bin-x64' 'cpu' }
     if (-not $ok) { throw 'No Windows build found on https://github.com/ggml-org/whisper.cpp/releases' }
+    # Remember what was asked for (not what was found), so a fallback build is not downloaded again on every run.
+    Set-Content $buildFile $want
 }
 Write-Host "Server program: $((Get-WhisperExe $c).FullName)"
 
@@ -99,7 +122,12 @@ if ($c.EnableArabic) {
     $env:OLLAMA_HOST = "127.0.0.1:$($c.TranslationPort)"
     $serve = Start-Process $c.OllamaExe -ArgumentList 'serve' -WindowStyle Hidden -PassThru
     try {
-        Start-Sleep 4
+        $ready = $false
+        for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
+            try { Invoke-RestMethod "http://127.0.0.1:$($c.TranslationPort)/api/version" -TimeoutSec 2 | Out-Null; $ready = $true }
+            catch { Start-Sleep 1 }
+        }
+        if (-not $ready) { throw "The translation server did not start within 60 seconds (port $($c.TranslationPort) may be in use by another program)." }
         Write-Host "Downloading the translation model $($c.TranslationModel) (one time)..."
         & $c.OllamaExe pull $c.TranslationModel
         if ($LASTEXITCODE -ne 0) { throw "Could not download $($c.TranslationModel). Check the name in config.psd1." }

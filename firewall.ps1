@@ -2,7 +2,8 @@
 # Run in PowerShell AS ADMINISTRATOR:
 #   powershell -ExecutionPolicy Bypass -File .\firewall.ps1           # open
 #   powershell -ExecutionPolicy Bypass -File .\firewall.ps1 -Remove   # close
-# The rules apply to Private networks only, never to public Wi-Fi.
+# The rules apply to Private networks only, never to public Wi-Fi, and only to devices on
+# the same local subnet (not to VPN or routed addresses).
 param([switch]$Remove)
 . (Join-Path $PSScriptRoot 'scripts\common.ps1')
 $c = Get-Config
@@ -17,8 +18,8 @@ foreach ($r in $rules) {
     Get-NetFirewallRule -DisplayName $r.Name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     if ($Remove) { Write-Host "Removed: $($r.Name)"; continue }
     if ($r.Port -eq $c.TranslationPort -and -not $c.EnableArabic) { continue }
-    New-NetFirewallRule -DisplayName $r.Name -Direction Inbound -Protocol TCP -LocalPort $r.Port -Profile Private -Action Allow | Out-Null
-    Write-Host "Opened TCP $($r.Port) on Private networks: $($r.Name)" -ForegroundColor Green
+    New-NetFirewallRule -DisplayName $r.Name -Direction Inbound -Protocol TCP -LocalPort $r.Port -Profile Private -RemoteAddress LocalSubnet -Action Allow | Out-Null
+    Write-Host "Opened TCP $($r.Port) on Private networks, local subnet only: $($r.Name)" -ForegroundColor Green
 }
 
 if (-not $Remove) {
